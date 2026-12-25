@@ -12,9 +12,34 @@ internal enum ViewAction { None, Toggle, Swap }
 
 internal sealed class ViewControls
 {
+    private readonly Player player;
+    private float startupDeadline = -1;
+    private int readyFrames;
     private KeyCode pending;
     private float pressed;
     private bool started;
+
+    internal ViewControls(Player player) => this.player = player;
+
+    // Let the local hands and their audio initialize in the native spawn view.
+    // Bound the wait for empty hands and weapons with custom sound components.
+    private bool StartupAudioReady()
+    {
+        if (startupDeadline < 0) startupDeadline = Time.unscaledTime + 1.5f;
+        var gun = player.HandsController as Player.FirearmController;
+        var sound = gun ? gun.WeaponSoundPlayer : null;
+        bool ready = player.HasGamePlayerOwner && player.StateIsSuitableForHandInput &&
+            player.HandsController && (!gun || (sound && sound._initialized && sound.playersBridge != null));
+        readyFrames = ready ? readyFrames + 1 : 0;
+        if (readyFrames < 3 && Time.unscaledTime < startupDeadline) return false;
+        if (sound && sound._initialized && sound.playersBridge != null)
+        {
+            try { sound.UpdateMixerGroup(); }
+            catch (System.Exception error) { Plugin.Logger.LogWarning("Starting weapon audio: " + error); }
+        }
+        Plugin.Logger.LogInfo($"Third-person startup audio ready={ready}, firearm={(bool)gun}, frames={readyFrames}");
+        return true;
+    }
 
     internal ViewAction Poll(Settings config, bool available)
     {
@@ -23,8 +48,10 @@ internal sealed class ViewControls
         if (!available) return ViewAction.None;
         if (!started)
         {
+            bool startThird = config.DefaultView.Value == StartingView.ThirdPerson;
+            if (startThird && !StartupAudioReady()) return ViewAction.None;
             started = true;
-            if (config.DefaultView.Value == StartingView.ThirdPerson) return ViewAction.Toggle;
+            if (startThird) return ViewAction.Toggle;
         }
         if (view == KeyCode.None || view != shoulder)
         {
@@ -72,6 +99,7 @@ internal sealed partial class Controller
             for (int i = 0; i < lights.Count; i++)
                 states[i] = lights[i].GetLightState(toggleActive: false, switchMod: true);
             tacticalHandled = gun.SetLightsState(states, force: false, animated: false);
+            if (tacticalHandled) Player.PlayTacticalSound();
         }
         catch (System.Exception error)
         {

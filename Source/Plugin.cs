@@ -8,11 +8,11 @@ using Comfort.Common;
 using EFT;
 using UnityEngine;
 
-[assembly: System.Reflection.AssemblyVersion("0.1.40.0")]
+[assembly: System.Reflection.AssemblyVersion("0.1.41.0")]
 
 namespace crazee.thirdpersonoverhaul;
 
-[BepInPlugin("crazee.thirdpersonoverhaul", "crazee.thirdpersonoverhaul", "0.1.40")]
+[BepInPlugin("crazee.thirdpersonoverhaul", "crazee.thirdpersonoverhaul", "0.1.41")]
 [BepInDependency("com.sptushonka.core")]
 public sealed class Plugin : BasePlugin
 {
@@ -42,6 +42,10 @@ public sealed class Plugin : BasePlugin
         new ShoulderEffectsPatch().Enable();
         new ShoulderWalkPatch().Enable();
         new MagazineCheckPatch().Enable();
+        new FireModeChangePatch().Enable();
+        new FireModeCheckPatch().Enable();
+        new CompassVisibilityPatch().Enable();
+        new CompassClosePatch().Enable();
         new BodyPatch().Enable();
         try { new LaserFovPatch().Enable(); }
         catch (Exception error) { Log.LogWarning($"Laser FOV override unavailable. {error.Message}"); }
@@ -49,7 +53,7 @@ public sealed class Plugin : BasePlugin
         catch (Exception error) { Log.LogWarning($"Using LateUpdate camera only. {error.Message}"); }
         AddComponent<Driver>();
         Loaded = true;
-        Log.LogInfo("crazee.thirdpersonoverhaul 0.1.40 loaded. Default middle mouse controls use hold for view and tap for shoulder.");
+        Log.LogInfo("crazee.thirdpersonoverhaul 0.1.41 loaded. Default middle mouse controls use hold for view and tap for shoulder.");
     }
 
     internal static void Fail(Exception error)
@@ -86,7 +90,7 @@ public sealed class Driver : MonoBehaviour
                 active = null;
                 if (!valid) return;
                 owner = player;
-                controls = new ViewControls();
+                controls = new ViewControls(player);
                 firstThirdView = true;
             }
             var action = controls.Poll(Plugin.Options, Controller.CanControl(player) &&

@@ -1,4 +1,6 @@
-# crazee.thirdpersonoverhaul 0.1.40
+# crazee.thirdpersonoverhaul 0.1.41
+
+Changing or checking a firearm's firing mode in third person now displays the selected mode in Tarkov's HUD. The compass heading panel follows the compass as you take it out and put it away.
 
 F12 → 7. Movement → Limit hip-fire walking speed is off by default. Enable it to walk at held-RMB speed from your first hip-fire shot until the ready timer expires. Each shot restarts the timer. Adjust the duration with Ready time after firing.
 

@@ -208,6 +208,88 @@ internal sealed class MainCameraPreCullPatch : ModulePatch
     }
 }
 
+internal sealed class FireModeChangePatch : ModulePatch
+{
+    protected override MethodBase GetTargetMethod() =>
+        typeof(Player.FirearmController.Idling).GetMethod(nameof(Player.FirearmController.Idling.ChangeFireMode));
+
+    [PatchPostfix]
+    private static void Postfix(Player.FirearmController.Idling __instance, Weapon.EFireMode __0)
+    {
+        ShowSelectedMode(__instance, __0);
+    }
+
+    internal static void ShowSelectedMode(Player.FirearmController.Idling operation, Weapon.EFireMode? requested = null)
+    {
+        try
+        {
+            var active = Plugin.Active;
+            if (active?.Third != true) return;
+            var player = active.Player;
+            if (!player || player.FirstPersonPointOfView || operation.Player != player ||
+                operation.Controller != player.HandsController || operation.Weapon == null) return;
+
+            // A single-mode gun can report no change and still show its mode.
+            var selected = operation.Weapon.SelectedFireMode;
+            if (requested.HasValue && selected != requested.Value) return;
+            player.OnShowFireModeField?.Invoke(selected);
+        }
+        catch (Exception e) { Plugin.Logger.LogError(e); }
+    }
+}
+
+internal sealed class FireModeCheckPatch : ModulePatch
+{
+    protected override MethodBase GetTargetMethod() =>
+        typeof(Player.FirearmController.Idling).GetMethod(nameof(Player.FirearmController.Idling.CheckFireMode));
+
+    [PatchPrefix]
+    private static void Prefix(Player.FirearmController.Idling __instance)
+    {
+        // The check can transition out of Idling before it returns.
+        FireModeChangePatch.ShowSelectedMode(__instance);
+    }
+}
+
+internal sealed class CompassVisibilityPatch : ModulePatch
+{
+    protected override MethodBase GetTargetMethod() =>
+        typeof(Player).GetMethod(nameof(Player.SetPropVisibility));
+
+    [PatchPostfix]
+    private static void Postfix(Player __instance, bool __0)
+    {
+        try
+        {
+            var active = Plugin.Active;
+            if (active?.Third != true || active.Player != __instance ||
+                __instance.FirstPersonPointOfView || !__instance.PlayerBody) return;
+            __instance.OnPropVisibilityField?.Invoke(__0);
+        }
+        catch (Exception e) { Plugin.Logger.LogError(e); }
+    }
+}
+
+internal sealed class CompassClosePatch : ModulePatch
+{
+    protected override MethodBase GetTargetMethod() =>
+        typeof(GamePlayerOwner).GetMethod(nameof(GamePlayerOwner.CompassStateChanged));
+
+    [PatchPostfix]
+    private static void Postfix(GamePlayerOwner __instance, bool __0)
+    {
+        try
+        {
+            // A hands change can interrupt the animation before its hide event.
+            var active = Plugin.Active;
+            if (__0 || active?.Third != true || active.Player != __instance.Player ||
+                active.Player.FirstPersonPointOfView) return;
+            __instance.BattleUIScreenController?.HideAzimuthPanel();
+        }
+        catch (Exception e) { Plugin.Logger.LogError(e); }
+    }
+}
+
 internal sealed class MagazineCheckPatch : ModulePatch
 {
     protected override MethodBase GetTargetMethod() =>
