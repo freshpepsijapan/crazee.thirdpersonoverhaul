@@ -8,11 +8,11 @@ using Comfort.Common;
 using EFT;
 using UnityEngine;
 
-[assembly: System.Reflection.AssemblyVersion("0.1.39.0")]
+[assembly: System.Reflection.AssemblyVersion("0.1.40.0")]
 
 namespace crazee.thirdpersonoverhaul;
 
-[BepInPlugin("crazee.thirdpersonoverhaul", "crazee.thirdpersonoverhaul", "0.1.39")]
+[BepInPlugin("crazee.thirdpersonoverhaul", "crazee.thirdpersonoverhaul", "0.1.40")]
 [BepInDependency("com.sptushonka.core")]
 public sealed class Plugin : BasePlugin
 {
@@ -43,11 +43,13 @@ public sealed class Plugin : BasePlugin
         new ShoulderWalkPatch().Enable();
         new MagazineCheckPatch().Enable();
         new BodyPatch().Enable();
+        try { new LaserFovPatch().Enable(); }
+        catch (Exception error) { Log.LogWarning($"Laser FOV override unavailable. {error.Message}"); }
         try { new MainCameraPreCullPatch().Enable(); }
         catch (Exception error) { Log.LogWarning($"Using LateUpdate camera only. {error.Message}"); }
         AddComponent<Driver>();
         Loaded = true;
-        Log.LogInfo("crazee.thirdpersonoverhaul 0.1.39 loaded. Default middle mouse controls use hold for view and tap for shoulder.");
+        Log.LogInfo("crazee.thirdpersonoverhaul 0.1.40 loaded. Default middle mouse controls use hold for view and tap for shoulder.");
     }
 
     internal static void Fail(Exception error)
@@ -64,6 +66,7 @@ public sealed class Driver : MonoBehaviour
 {
     private static Player owner;
     private static ViewControls controls;
+    private static bool firstThirdView;
     public Driver(IntPtr pointer) : base(pointer) { }
 
     public void Update()
@@ -84,6 +87,7 @@ public sealed class Driver : MonoBehaviour
                 if (!valid) return;
                 owner = player;
                 controls = new ViewControls();
+                firstThirdView = true;
             }
             var action = controls.Poll(Plugin.Options, Controller.CanControl(player) &&
                 (active != null || player.PointOfView == EPointOfView.FirstPerson));
@@ -91,7 +95,8 @@ public sealed class Driver : MonoBehaviour
             {
                 if (active != null) { active.Dispose(); return; }
                 Plugin.Active = active = new Controller(player, Plugin.Options);
-                active.Enter();
+                active.Enter(firstThirdView);
+                firstThirdView = false;
                 return;
             }
             active?.Update(action == ViewAction.Swap);
@@ -124,10 +129,14 @@ internal sealed class Settings
     public readonly ConfigEntry<StartingView> DefaultView;
     public readonly ConfigEntry<float> ViewHold, ZoomDistance, ZoomTime, ZoomPower;
     public readonly ConfigEntry<bool> ShiftZoom;
-    public readonly ConfigEntry<bool> FirstPersonRmb, DirectionalWalk;
+    public readonly ConfigEntry<bool> FirstPersonRmb, DirectionalWalk, LimitHipFireSpeed;
     public readonly ConfigEntry<float> Hold, PatrolX, PatrolY, PatrolZ, AimDistance, Offset, Height, Follow, CameraLean, Sensitivity,
         AimSensitivity, Head, Torso, Lean, Acceleration, Braking, Turn, WalkSmooth, SprintSmooth, AimTurn, Blend, Dot, Lower, Raise;
     public readonly ConfigEntry<CrosshairStyle> Shape;
+    internal const string AlwaysVisible = "Always visible";
+    internal const string HideDuringRmb = "Hide during RMB";
+    internal const string HideAlways = "Hide always";
+    public readonly ConfigEntry<string> CrosshairVisibility;
     public readonly ConfigEntry<NvgMode> NightVisionMode;
     public readonly ConfigEntry<float> ExtraReach;
     public readonly ConfigEntry<int> ReadySeconds;
@@ -155,8 +164,8 @@ internal sealed class Settings
         const string keys = "1. Controls", cam = "2. Camera", motion = "3. Locomotion", pose = "4. Animation";
         const string aim = "2a. Shoulder aim", reticle = "2b. Crosshair";
         // Move saved sliders once while retaining factory defaults for Reset.
-        bool upgrade = File.Exists(file.ConfigFilePath) &&
-            !File.ReadAllText(file.ConfigFilePath).Contains("[" + reticle + "]");
+        var saved = File.Exists(file.ConfigFilePath) ? File.ReadAllText(file.ConfigFilePath) : null;
+        bool upgrade = saved != null && !saved.Contains("[" + reticle + "]");
         ConfigEntry<float> CameraSlider(string section, string name, float value, float min, float max, string text)
         {
             var entry = Slider(section, name, value, min, max, text);
@@ -206,10 +215,23 @@ internal sealed class Settings
         category = "6. Crosshair";
         Shape = Option(reticle, "Crosshair style", CrosshairStyle.Dot, "Fixed center marker for unzoomed fire and shoulder aim.");
         Dot = CameraSlider(reticle, "Muzzle dot diameter", 4, 2, 14, "Dot diameter in pixels.");
+        const string visibilityKey = "Crosshair visibility";
+        const string previousKey = "Hide crosshair while holding RMB";
+        CrosshairVisibility = Option(reticle, visibilityKey, AlwaysVisible,
+            "Always visible shows the marker during hip fire, the ready timer and shoulder aim. Hide during RMB shows it only for hip fire and the ready timer. Low ready always hides it.",
+            new AcceptableValueList<string>(AlwaysVisible, HideDuringRmb, HideAlways));
+        if (saved != null && saved.Contains(previousKey))
+        {
+            var legacy = file.Bind(reticle, previousKey, false, "");
+            if (legacy.Value && !saved.Contains(visibilityKey)) CrosshairVisibility.Value = HideDuringRmb;
+            file.Remove(legacy.Definition);
+        }
 
         category = "7. Movement";
         DirectionalWalk = Option(motion, "360 degree walking", false,
             "Turn toward camera-relative WASD movement while walking. Aiming and firing keep camera-facing strafing.");
+        LimitHipFireSpeed = Option(motion, "Limit hip-fire walking speed", false,
+            "Use the same walking speed as holding RMB from the first hip-fire shot until Ready time after firing expires. Each shot restarts the timer.");
         Acceleration = Slider(motion, "Acceleration time", .28f, .03f, .85f, "Seconds to build movement input.");
         Braking = Slider(motion, "Braking time", .19f, .02f, .6f, "Seconds to brake or plant before a reversal.");
         Turn = Slider(motion, "Patrol turn rate", 600, 100, 800, "Maximum turn in degrees per second.");

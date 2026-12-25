@@ -62,6 +62,8 @@ internal sealed partial class Controller
             old?.Dispose();
         }
         private IntPtr owner, itemKey;
+        private IntPtr legSkin;
+        private bool rightLeg;
         private IntPtr lastHeld;
         private bool fastSwap;
         private float waitUntil;
@@ -113,6 +115,7 @@ internal sealed partial class Controller
             extra = null;
             requested = false;
             owner = itemKey = IntPtr.Zero;
+            if (name == EquipmentSlot.Holster && old?.Model) old.Model.SetActive(false);
             old?.Dispose();
         }
 
@@ -157,6 +160,27 @@ internal sealed partial class Controller
                 HidePrepared();
                 Report(prepared?.Model ? "in hands, spare ready" : "in hands");
                 return;
+            }
+            if (name == EquipmentSlot.Holster)
+            {
+                // Skeleton attachment bones also exist on outfits without a holster.
+                // Recheck the live skin as clothing can load after the equipment.
+                if (!body.HaveHolster)
+                {
+                    if (owner != IntPtr.Zero) ClearDisplay();
+                    Report("clothing has no holster");
+                    return;
+                }
+                var skins = body.BodySkins;
+                var feet = skins != null && skins.TryGetValue(EBodyModelPart.Feet, out var skin) && skin
+                    ? skin.Pointer : IntPtr.Zero;
+                bool right = body.IsRightLegPistolHolster;
+                if (legSkin != feet || rightLeg != right)
+                {
+                    ClearDisplay();
+                    legSkin = feet;
+                    rightLeg = right;
+                }
             }
             if (owner != body.Pointer || itemKey != item.Pointer)
             {
@@ -245,12 +269,13 @@ internal sealed partial class Controller
         internal void BeforeCull(Controller controller, int mask)
         {
             // Both async loads can complete between the 50 ms inventory checks.
-            if (extra != null)
+            if (extra != null || (name == EquipmentSlot.Holster && shown))
             {
                 var player = controller.Player;
                 var body = player.PlayerBody;
                 var hands = player.HandsController;
-                if (body && body.Pointer == owner)
+                if (!body || body.Pointer != owner) { Clear(); return; }
+                if (extra != null || !body.HaveHolster)
                     TrySync(player, body, hands ? hands.Item : null, controller.Now);
             }
             Reveal(mask);

@@ -1,4 +1,12 @@
-# crazee.thirdpersonoverhaul 0.1.39
+# crazee.thirdpersonoverhaul 0.1.40
+
+F12 → 7. Movement → Limit hip-fire walking speed is off by default. Enable it to walk at held-RMB speed from your first hip-fire shot until the ready timer expires. Each shot restarts the timer. Adjust the duration with Ready time after firing.
+
+F12 → 6. Crosshair → Crosshair visibility controls the dot and cross. Always visible shows the marker during hip fire, the ready timer and shoulder aim. Hide during RMB shows it during hip fire and the ready timer. Hide always turns the marker off. All three modes hide it at low ready.
+
+Ctrl+T cycles tactical attachment modes during shoulder aim when assigned to Next Tactical Device.
+
+The stowed pistol follows the equipped clothing's holster flag. Third-person lasers use native strength, range and falloff. The beam follows the attachment at low ready and tracks the crosshair during shoulder aim or from the first unzoomed shot until the ready timer expires. The visible beam starts beyond the muzzle if the line crosses the estimated barrel or suppressor clearance.
 
 F12 → 7. Movement → Sprint turn smoothing adjusts sprint steering independently of walking. The range is 0.06–0.35 seconds with a default of 0.24. Higher values produce wider arcs. This applies with either walking mode.
 

@@ -201,6 +201,7 @@ internal sealed class MainCameraPreCullPatch : ModulePatch
                 }
                 active.RevealStowed(__0.cullingMask);
                 active.RenderCamera(__0);
+                active.RenderLasers();
             }
         }
         catch (Exception e) { Plugin.Fail(e); }

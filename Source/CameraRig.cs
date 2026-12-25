@@ -258,6 +258,12 @@ internal sealed partial class Controller
 
     }
 
+    private Vector3 CenterTarget()
+    {
+        var view = viewRotation * Vector3.forward;
+        return cameraOrigin + view * CastDistance(cameraOrigin, view, 1000f);
+    }
+
     internal Vector3 CenteredDirection(Vector3 muzzle, Vector3 fallback)
     {
         if (!CenteredFire || !cameraInitialized || !mainViewCamera || !MouseCaptured)
@@ -265,8 +271,7 @@ internal sealed partial class Controller
 
         // Converge from the actual shot origin on the center of the rendered view.
         var view = viewRotation * Vector3.forward;
-        float range = CastDistance(cameraOrigin, view, 1000f);
-        var aim = cameraOrigin + view * range - muzzle;
+        var aim = CenterTarget() - muzzle;
         if (Vector3.Dot(aim, view) <= .01f) return fallback;
 
         var scatter = Random.insideUnitCircle * .0008f;
@@ -276,7 +281,7 @@ internal sealed partial class Controller
 
     public void DrawDot()
     {
-        if (!CenteredFire || !gun || Player.IsInventoryOpened || !MouseCaptured ||
+        if (!ShowCrosshair || !gun || Player.IsInventoryOpened || !MouseCaptured ||
             Event.current.type != EventType.Repaint) return;
         dot = new Vector2(Screen.width * .5f, Screen.height * .5f);
         var color = GUI.color;

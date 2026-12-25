@@ -16,6 +16,7 @@ internal sealed partial class Controller
     private bool left, aiming, rmbDown, adsPressHeld, trigger, queued, aimPose;
     private bool savedCollider;
     internal bool ShoulderAds { get; private set; }
+    private bool walkSlowed;
     private float aimSpeed;
     private Collider collider;
     private float pressedAt, shotDeadline, adsSince;
@@ -45,9 +46,17 @@ internal sealed partial class Controller
     private float lastUnaimedShot = float.NegativeInfinity;
     private static float reservedUntil = -1;
     private float Now => Time.unscaledTime;
-    private bool Ready => aiming || trigger || queued || Now - lastUnaimedShot < settings.ReadySeconds.Value;
+    private bool PostShotReady => Now - lastUnaimedShot < settings.ReadySeconds.Value;
+    private bool Ready => aiming || trigger || queued || PostShotReady;
     internal bool CenteredFire => Third && aimPose && Ready && lowerPhase <= 0;
-    private bool CameraRecoil => ShoulderAds || (CenteredFire && Now - lastUnaimedShot < settings.ReadySeconds.Value);
+    private bool AlignLaser => CenteredFire && (ShoulderAds || PostShotReady);
+    private bool ShowCrosshair => CenteredFire && settings.CrosshairVisibility.Value switch
+    {
+        Settings.HideAlways => false,
+        Settings.HideDuringRmb => !ShoulderAds,
+        _ => true
+    };
+    private bool CameraRecoil => ShoulderAds || (CenteredFire && PostShotReady);
     private const float ShakeScale = .01f;
     internal float Noise => ShoulderAds ? ShakeScale : 1f;
     private bool PlacingMarker => Player._beaconPlacer && Player._beaconPlacer.isActiveAndEnabled;
@@ -104,9 +113,12 @@ internal sealed partial class Controller
         if (settings.Diagnostics.Value) Plugin.Logger.LogInfo(message);
     }
 
-    internal void Enter()
+    private bool spawnLaserPending;
+
+    internal void Enter(bool firstThirdView = false)
     {
         TrackWeapon();
+        spawnLaserPending = firstThirdView;
         if (gun && gun.IsAiming) gun.SetAim(false);
         SwitchView(true);
         if (left) SwapShoulder();
@@ -116,6 +128,7 @@ internal sealed partial class Controller
     {
         var current = Player.HandsController as Firearm;
         if (gun == current) return;
+        if (gun) spawnLaserPending = false; // A real swap supersedes the visual reset.
         CancelInput();
         gun = current;
         sightsDirty = true;
@@ -208,6 +221,8 @@ internal sealed partial class Controller
             return false;
         if (command is ECommand.ToggleAlternativeShooting or ECommand.EndAlternativeShooting or ECommand.PressAlternativeShooting) return true;
         if (!Third || !gun) return false;
+        if (command is ECommand.NextTacticalDevice or ECommand.ToggleTacticalDevice)
+            return HandleTacticalChord();
         if (command == ECommand.EndShooting)
         {
             Release();
@@ -244,6 +259,7 @@ internal sealed partial class Controller
         walkGap = 0;
         sprintGap = 0;
         SetShoulderAds(false);
+        SetWalkSlowdown(false);
         Release();
         SetAimPose(false);
         queued = adsPressHeld = rmbDown = aiming = false;
@@ -252,15 +268,25 @@ internal sealed partial class Controller
 
     internal void RecordUnaimedShot()
     {
-        if (Third && !aiming) lastUnaimedShot = Now;
+        if (!Third || aiming) return;
+        lastUnaimedShot = Now;
+        if (settings.LimitHipFireSpeed.Value && gun) SetWalkSlowdown(true);
     }
 
     private void SetShoulderAds(bool enabled)
     {
         if (ShoulderAds == enabled) return;
-        if (enabled) aimSpeed = .33f + (gun.BuffInfo?.AimMovementSpeed ?? 0f);
         ShoulderAds = enabled;
         if (!enabled) ResetStride();
+    }
+
+    // Both modes share one native movement limit, even when switching directly
+    // from point shooting to shoulder aim. Keep camera and pose state separate.
+    private void SetWalkSlowdown(bool enabled)
+    {
+        if (walkSlowed == enabled) return;
+        if (enabled) aimSpeed = .33f + (gun.BuffInfo?.AimMovementSpeed ?? 0f);
+        walkSlowed = enabled;
         if (Player && !Player._isDeadAlready)
             Player.MovementContext?.SetAimingSlowdown(enabled, aimSpeed);
     }
@@ -337,6 +363,7 @@ internal sealed partial class Controller
 
     internal void Update(bool swapShoulder = false)
     {
+        RestoreLaserLights();
         ReleaseFocus();
         RestoreStride();
         RestoreEye();
@@ -399,16 +426,21 @@ internal sealed partial class Controller
         bool available = !Busy && !Player.IsSprintEnabled;
         if (!available) lastUnaimedShot = float.NegativeInfinity;
         SetShoulderAds(aiming && rmbDown && available);
+        SetWalkSlowdown(ShoulderAds || (settings.LimitHipFireSpeed.Value && PostShotReady));
+        if (ShoulderAds) HandleTacticalChord();
         UpdateFocus();
         if (!ShoulderAds) ReleaseStep();
         SetAimPose(Ready && available);
         UpdateLowReady();
         UpdateFire();
+        if (spawnLaserPending && available && !Ready && lowerPhase >= .99f)
+            RefreshSpawnLasers();
     }
 
     internal void Dispose()
     {
         Plugin.Active = null;
+        RestoreLaserLights();
         RestoreGoggles();
         ClearStowed();
         RestoreVisibility();

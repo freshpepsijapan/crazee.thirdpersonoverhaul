@@ -133,7 +133,11 @@ internal sealed partial class Controller
             intent = RotatePlanar(new Vector2(0, 1), facing.x);
             hasInput = true;
         }
-        if (shift && hasInput && !trigger && !queued) lastUnaimedShot = float.NegativeInfinity;
+        if (shift && hasInput && !trigger && !queued)
+        {
+            lastUnaimedShot = float.NegativeInfinity;
+            if (!ShoulderAds) SetWalkSlowdown(false);
+        }
         bool requested = shift && hasInput && !Ready && !Player.IsInPronePose &&
             Player.MovementContext.BlindFire == 0;
         if (directionalSprint && !requested && Player.IsSprintEnabled) Player.EnableSprint(false);

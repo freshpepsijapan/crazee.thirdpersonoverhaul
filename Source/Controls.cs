@@ -1,3 +1,8 @@
+using Comfort.Common;
+using EFT;
+using EFT.InputSystem;
+using EFT.Settings;
+using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using UnityEngine;
 
 namespace crazee.thirdpersonoverhaul;
@@ -44,6 +49,55 @@ internal sealed class ViewControls
 
 internal sealed partial class Controller
 {
+    private int tacticalFrame = -1;
+    private bool tacticalHandled;
+
+    // Both Update and the native translator can see the same key press.
+    // RMB can also prevent the translator from receiving it altogether.
+    private bool HandleTacticalChord()
+    {
+        if (tacticalFrame == Time.frameCount) return tacticalHandled;
+        if (!ShoulderAds || !Input.GetKeyDown(KeyCode.T) || !Input.GetMouseButton(1) ||
+            !(Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl)) ||
+            !CanControl(Player) || Busy || gun != Player.HandsController) return false;
+
+        tacticalFrame = Time.frameCount;
+        tacticalHandled = false;
+        try
+        {
+            if (!HasTacticalBinding()) return false;
+            var lights = gun.GetAllLightMods();
+            if (lights == null || lights.Count == 0) return false;
+            var states = new Il2CppReferenceArray<LightsState>(lights.Count);
+            for (int i = 0; i < lights.Count; i++)
+                states[i] = lights[i].GetLightState(toggleActive: false, switchMod: true);
+            tacticalHandled = gun.SetLightsState(states, force: false, animated: false);
+        }
+        catch (System.Exception error)
+        {
+            Plugin.Logger.LogWarning("Shoulder aim tactical mode: " + error);
+        }
+        return tacticalHandled;
+    }
+
+    private static bool HasTacticalBinding()
+    {
+        var controls = Singleton<SettingsManager>.Instance?.Control?.Settings;
+        if (controls == null) return true;
+        foreach (var group in controls.GetAllKeyBindings())
+        {
+            if (group.keyName != EGameKey.NextTacticalDevice || group.pressType != EPressType.Press) continue;
+            foreach (var variant in group.variants)
+            {
+                var keys = variant.keyCode;
+                if (keys == null || keys.Count != 2 || !keys.Contains(KeyCode.T)) continue;
+                if ((keys.Contains(KeyCode.LeftControl) && Input.GetKey(KeyCode.LeftControl)) ||
+                    (keys.Contains(KeyCode.RightControl) && Input.GetKey(KeyCode.RightControl))) return true;
+            }
+        }
+        return false;
+    }
+
     private float baseFov, appliedFov;
     private bool ownsFov;
     private void ReleaseFocus()
